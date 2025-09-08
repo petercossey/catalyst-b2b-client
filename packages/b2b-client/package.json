@@ -12,7 +12,10 @@
     "lint": "eslint . --ext .ts,.js,.cjs --max-warnings 0",
     "lint-fix": "eslint . --ext .ts,.js,.cjs --fix",
     "gen-schema": "dotenv -e ../../.env.local -- node scripts/generate-schema.js",
-    "test:auth": "dotenv -e ../../.env.local -- tsx scripts/test-auth.ts"
+    "test:auth": "dotenv -e ../../.env.local -- tsx scripts/test-auth.ts",
+    "test:e2e": "dotenv -e ../../.env.local -- tsx scripts/test-e2e.ts",
+    "test:graphql": "dotenv -e ../../.env.local -- tsx scripts/test-graphql.ts",
+    "test": "dotenv -e ../../.env.local -- tsx scripts/test-simple.ts"
   },
   "files": [
     "dist"
