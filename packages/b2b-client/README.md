@@ -30,6 +30,8 @@ BIGCOMMERCE_STORE_HASH=your-store-hash
 
 # Optional
 BIGCOMMERCE_CHANNEL_ID=1
+B2B_EDITION_ENABLED=true
+B2B_API_HOST=https://api-b2b.bigcommerce.com
 ```
 
 ### Basic Usage
@@ -96,7 +98,7 @@ const client = createB2BClient({
   storeHash: process.env.BIGCOMMERCE_STORE_HASH!,
   b2bApiToken: process.env.B2B_API_TOKEN!,
   customer: {
-    id: session.user.id,
+    id: session.user.customerId,
     accessToken: session.user.customerAccessToken,
   },
 });
@@ -204,7 +206,7 @@ try {
 ### Automatic Integration
 
 ```typescript
-// pages/api/auth/[...nextauth].ts
+// core/auth/index.ts (App Router)
 import { withB2BAuth } from '@bigcommerce/b2b-client';
 
 export default NextAuth(
@@ -223,7 +225,35 @@ export default NextAuth(
 );
 ```
 
-### Manual Integration
+### Manual Integration (Current Catalyst Pattern)
+
+```typescript
+// core/auth/index.ts
+import { performB2BTokenExchange } from '~/lib/b2b/token-exchange';
+
+// Inside your authorize function
+const user: User = {
+  name: `${result.customer.firstName} ${result.customer.lastName}`,
+  email: result.customer.email,
+  customerId: result.customer.entityId.toString(),
+  customerAccessToken: result.customerAccessToken.value,
+  cartId: result.cart?.entityId,
+};
+
+// Check B2B access if B2B is enabled
+const b2bData = await performB2BTokenExchange({
+  customerId: result.customer.entityId.toString(),
+  customerAccessToken: result.customerAccessToken.value,
+});
+
+if (b2bData) {
+  user.isB2BCustomer = b2bData.isB2BCustomer;
+}
+
+return user;
+```
+
+### Helper Function Integration
 
 ```typescript
 import { createB2BJwtCallback, createB2BSessionCallback } from '@bigcommerce/b2b-client';
@@ -244,10 +274,10 @@ export default NextAuth({
 
 ```typescript
 import { getB2BClientFromSession } from '@bigcommerce/b2b-client';
-import { getServerSession } from 'next-auth';
+import { auth } from '~/auth';
 
 export async function B2BDashboard() {
-  const session = await getServerSession();
+  const session = await auth();
   
   const client = getB2BClientFromSession(session, {
     storeHash: process.env.BIGCOMMERCE_STORE_HASH!,
@@ -265,6 +295,89 @@ export async function B2BDashboard() {
       <h1>Company: {data.customer?.company?.companyName}</h1>
     </div>
   );
+}
+```
+
+### Catalyst Simplified Pattern
+
+```typescript
+import { getB2BClient } from '~/lib/b2b';
+
+export async function B2BDashboard() {
+  // Automatic session handling and client creation
+  const client = await getB2BClient();
+
+  if (!client) {
+    return <div>B2B features not available</div>;
+  }
+
+  const data = await client.query(GetCompanyQuery);
+  
+  return (
+    <div>
+      <h1>Company: {data.customer?.company?.companyName}</h1>
+    </div>
+  );
+}
+```
+
+## Catalyst Integration
+
+### Core B2B Utilities
+
+Catalyst provides a high-level integration layer in `~/lib/b2b` for seamless B2B feature integration:
+
+```typescript
+import { withB2BData, withB2BMutation, isB2BCustomer, requireB2BCustomer } from '~/lib/b2b';
+
+// Execute B2B query with graceful fallback
+const data = await withB2BData(GetCompanyQuery, variables, {
+  skipIfDisabled: true,    // Skip if B2B is disabled (default: true)
+  throwOnError: false,     // Return null instead of throwing (default: false)
+});
+
+// Execute B2B mutation
+const result = await withB2BMutation(CreateQuoteMutation, variables);
+
+// Check if current user is B2B customer
+const isB2B = await isB2BCustomer();
+
+// Throw error if user is not B2B customer
+await requireB2BCustomer(); // Throws if not B2B
+
+// Fallback pattern
+const displayValue = withB2BFallback(data?.companyName, 'Individual Customer');
+```
+
+### Environment-Based Configuration
+
+```typescript
+// Automatic configuration from environment
+import { isB2BEnabled, getB2BClient } from '~/lib/b2b';
+
+if (isB2BEnabled()) {
+  const client = await getB2BClient(); // Returns null if user not B2B
+  if (client) {
+    const data = await client.query(MyQuery);
+  }
+}
+```
+
+### Server Component Integration
+
+```typescript
+// Automatic session-based client creation
+import { getB2BClient } from '~/lib/b2b';
+
+async function B2BComponent() {
+  const client = await getB2BClient();
+  
+  if (!client) {
+    return <div>B2B features not available</div>;
+  }
+
+  const data = await client.query(GetCompanyQuery);
+  return <div>Company: {data.customer?.company?.companyName}</div>;
 }
 ```
 
@@ -299,7 +412,7 @@ async function B2BInfo() {
       storeHash: process.env.BIGCOMMERCE_STORE_HASH!,
       b2bApiToken: process.env.B2B_API_TOKEN!,
       customer: {
-        id: session.user.id,
+        id: session.user.customerId,
         accessToken: session.user.customerAccessToken,
       },
     });
@@ -333,19 +446,29 @@ export default function AccountPage() {
 ### Graceful Error Handling Pattern
 
 ```typescript
+// Available in Catalyst as a built-in utility
+import { withB2BData } from '~/lib/b2b';
+
+// Usage - handles all the complexity automatically
+const data = await withB2BData(GetCompanyQuery, variables, {
+  skipIfDisabled: true,
+  throwOnError: false
+});
+
+// Custom implementation example
 async function withB2BData<T>(
   query: TypedDocumentNode<T>,
   fallback: T | null = null
 ): Promise<T | null> {
   try {
-    const session = await getServerSession();
+    const session = await auth();
     if (!session?.user?.isB2BCustomer) return fallback;
 
     const client = createB2BClient({
       storeHash: process.env.BIGCOMMERCE_STORE_HASH!,
       b2bApiToken: process.env.B2B_API_TOKEN!,
       customer: {
-        id: session.user.id,
+        id: session.user.customerId,
         accessToken: session.user.customerAccessToken,
       },
     });
@@ -423,9 +546,22 @@ const result2 = await client.query(Query2); // Reuses cached token
 const result3 = await client.query(Query3); // Reuses cached token
 ```
 
-### Client Reuse
+### Client Reuse & Caching
 
-Reuse client instances when possible to benefit from token caching:
+The Catalyst integration automatically handles client caching per customer session:
+
+```typescript
+// ✅ Automatic client caching in Catalyst
+import { getB2BClient } from '~/lib/b2b';
+
+const client1 = await getB2BClient(); // Creates new client
+const client2 = await getB2BClient(); // Returns cached client (same customer)
+
+// Client is cached until customer changes or session expires
+// Cache key: session.user.customerId
+```
+
+For standalone usage, reuse client instances to benefit from token caching:
 
 ```typescript
 // ✅ Good - reuse client
@@ -436,6 +572,26 @@ const company = await client.query(GetCompanyQuery);
 // ❌ Less efficient - creates new client each time
 const quotes = await createB2BClient(config).query(GetQuotesQuery);
 const company = await createB2BClient(config).query(GetCompanyQuery);
+```
+
+### Token Lifecycle Management
+
+```typescript
+// Token caching happens automatically
+const client = createB2BClient(config);
+
+// First query: Exchanges customer token for B2B JWT
+const result1 = await client.query(Query1); 
+
+// Subsequent queries: Reuses cached JWT token
+const result2 = await client.query(Query2);
+const result3 = await client.query(Query3);
+
+// Token refresh: Automatically refreshes 5 minutes before expiry
+// Error recovery: Clears cache and retries on 401 errors
+
+// Manual cache clearing if needed
+client.clearToken();
 ```
 
 ### Server Component Patterns
@@ -520,7 +676,3 @@ packages/b2b-client/
 │   └── generate-schema.js          # GraphQL schema generator
 └── dist/                           # Built package
 ```
-
----
-
-**Built for modern TypeScript applications with ❤️ by the BigCommerce Catalyst team.**
