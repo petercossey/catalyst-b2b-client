@@ -312,6 +312,9 @@ importers:
       std-env:
         specifier: ^3.9.0
         version: 3.9.0
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.51
     devDependencies:
       '@bigcommerce/eslint-config':
         specifier: ^2.11.0

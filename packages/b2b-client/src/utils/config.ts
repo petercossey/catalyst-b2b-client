@@ -1,53 +1,37 @@
-import { ConfigError } from '../lib/errors/config-error';
+import { z } from 'zod';
+import { B2BError } from '../lib/errors/b2b-error';
 
-export interface AuthClientConfig {
-  storeHash: string;
-  b2bApiToken: string;
-  channelId?: string;
-  b2bApiHost?: string;
-}
+// Customer information for token exchange
+export const CustomerSchema = z.object({
+  id: z.string().min(1, 'Customer ID cannot be empty'),
+  accessToken: z.string().min(1, 'Customer access token cannot be empty'),
+  expiresAt: z.string().optional(),
+});
 
-export interface GraphQLClientConfig {
-  storeHash: string;
-  jwtToken: string;
-  channelId?: string;
-  graphqlEndpoint?: string;
-}
+// Main B2B client configuration
+export const B2BConfigSchema = z.object({
+  storeHash: z.string().min(1, 'Store hash cannot be empty'),
+  b2bApiToken: z.string().min(1, 'B2B API token cannot be empty'),
+  channelId: z.string().default('1'),
+  // Optional customer for token exchange
+  customer: CustomerSchema.optional(),
+  // Optional endpoint overrides (mainly for testing)
+  b2bApiHost: z.string().url().default('https://api-b2b.bigcommerce.com'),
+  graphqlEndpoint: z.string().url().default('https://api-b2b.bigcommerce.com/graphql'),
+});
 
-export function validateAuthConfig(config: AuthClientConfig): void {
-  const required: (keyof AuthClientConfig)[] = ['storeHash', 'b2bApiToken'];
-  const missing = required.filter((field) => !config[field]);
+export type B2BConfig = z.input<typeof B2BConfigSchema>;
+export type ValidatedB2BConfig = z.output<typeof B2BConfigSchema>;
+export type Customer = z.infer<typeof CustomerSchema>;
 
-  if (missing.length > 0) {
-    throw new ConfigError(missing);
+export function validateConfig(config: B2BConfig): ValidatedB2BConfig {
+  try {
+    return B2BConfigSchema.parse(config);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const issues = error.issues.map((issue: z.ZodIssue) => `${issue.path.join('.')}: ${issue.message}`).join(', ');
+      throw B2BError.config(`Invalid configuration: ${issues}`, error.issues);
+    }
+    throw B2BError.config('Configuration validation failed', error as Error);
   }
-}
-
-export function validateGraphQLConfig(config: GraphQLClientConfig): void {
-  const required: (keyof GraphQLClientConfig)[] = ['storeHash', 'jwtToken'];
-  const missing = required.filter((field) => !config[field]);
-
-  if (missing.length > 0) {
-    throw new ConfigError(missing);
-  }
-}
-
-export function getDefaultAuthConfig(config: AuthClientConfig): Required<AuthClientConfig> {
-  return {
-    storeHash: config.storeHash,
-    b2bApiToken: config.b2bApiToken,
-    channelId: config.channelId || '1',
-    b2bApiHost: config.b2bApiHost || 'https://api-b2b.bigcommerce.com',
-  };
-}
-
-export function getDefaultGraphQLConfig(
-  config: GraphQLClientConfig,
-): Required<GraphQLClientConfig> {
-  return {
-    storeHash: config.storeHash,
-    jwtToken: config.jwtToken,
-    channelId: config.channelId || '1',
-    graphqlEndpoint: config.graphqlEndpoint || 'https://api-b2b.bigcommerce.com/graphql',
-  };
 }
