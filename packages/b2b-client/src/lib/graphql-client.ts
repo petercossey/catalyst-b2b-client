@@ -101,11 +101,13 @@ export class B2BGraphQLClient {
         logger.error('GraphQL request failed', { 
           status: response.status,
           errorText,
+          endpoint: this.config.graphqlEndpoint,
+          query: requestBody.query.substring(0, 200), // Log first 200 chars of query
         });
         
         throw new GraphQLError(
           'NETWORK_ERROR',
-          `GraphQL request failed with status ${response.status}`,
+          `GraphQL request failed with status ${response.status}: ${errorText.substring(0, 200)}`,
         );
       }
 
@@ -115,8 +117,9 @@ export class B2BGraphQLClient {
       if (result.errors && result.errors.length > 0) {
         logger.error('GraphQL errors returned', { 
           errors: result.errors,
-          query: requestBody.query,
+          query: requestBody.query.substring(0, 500), // Log more of the query for debugging
           variables,
+          endpoint: this.config.graphqlEndpoint,
         });
         
         const errorMessage = result.errors

@@ -35,6 +35,9 @@ importers:
 
   core:
     dependencies:
+      '@bigcommerce/b2b-client':
+        specifier: workspace:^
+        version: link:../packages/b2b-client
       '@bigcommerce/catalyst-client':
         specifier: workspace:^
         version: link:../packages/client

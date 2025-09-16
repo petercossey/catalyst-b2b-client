@@ -10,6 +10,7 @@ import { client } from '~/client';
 import { graphql } from '~/client/graphql';
 import { clearCartId, setCartId } from '~/lib/cart';
 import { serverToast } from '~/lib/server-toast';
+import { performB2BTokenExchange } from '~/lib/b2b/token-exchange';
 
 const LoginMutation = graphql(`
   mutation LoginMutation($email: String!, $password: String!, $cartEntityId: String) {
@@ -126,12 +127,27 @@ async function loginWithPassword(credentials: unknown): Promise<User | null> {
   await handleLoginCart(cartId, result.cart?.entityId);
   await clearAnonymousSession();
 
-  return {
+  const user: User = {
     name: `${result.customer.firstName} ${result.customer.lastName}`,
     email: result.customer.email,
+    customerId: result.customer.entityId.toString(),
     customerAccessToken: result.customerAccessToken.value,
     cartId: result.cart?.entityId,
   };
+
+  // Perform B2B token exchange if B2B is enabled
+  const b2bData = await performB2BTokenExchange({
+    customerId: result.customer.entityId.toString(),
+    customerAccessToken: result.customerAccessToken.value,
+  });
+
+  if (b2bData) {
+    user.b2bJwtToken = b2bData.jwtToken;
+    user.b2bTokenExpiresAt = b2bData.expiresAt;
+    user.isB2BCustomer = true;
+  }
+
+  return user;
 }
 
 async function loginWithJwt(credentials: unknown): Promise<User | null> {
@@ -162,13 +178,28 @@ async function loginWithJwt(credentials: unknown): Promise<User | null> {
   await handleLoginCart(cartId, result.cart?.entityId);
   await clearAnonymousSession();
 
-  return {
+  const user: User = {
     name: `${result.customer.firstName} ${result.customer.lastName}`,
     email: result.customer.email,
+    customerId: result.customer.entityId.toString(),
     customerAccessToken: result.customerAccessToken.value,
     impersonatorId,
     cartId: result.cart?.entityId,
   };
+
+  // Perform B2B token exchange if B2B is enabled
+  const b2bData = await performB2BTokenExchange({
+    customerId: result.customer.entityId.toString(),
+    customerAccessToken: result.customerAccessToken.value,
+  });
+
+  if (b2bData) {
+    user.b2bJwtToken = b2bData.jwtToken;
+    user.b2bTokenExpiresAt = b2bData.expiresAt;
+    user.isB2BCustomer = true;
+  }
+
+  return user;
 }
 
 const partitionedCookie = (name?: string) =>
@@ -216,6 +247,26 @@ const config = {
         };
       }
 
+      // Store customer ID
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      if (user?.customerId) {
+        token.user = {
+          ...token.user,
+          customerId: user.customerId,
+        };
+      }
+
+      // Store B2B token information
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      if (user?.b2bJwtToken) {
+        token.user = {
+          ...token.user,
+          b2bJwtToken: user.b2bJwtToken,
+          b2bTokenExpiresAt: user.b2bTokenExpiresAt,
+          isB2BCustomer: user.isB2BCustomer,
+        };
+      }
+
       if (trigger === 'update') {
         const parsedSession = SessionUpdate.safeParse(session);
 
@@ -236,6 +287,16 @@ const config = {
 
       if (token.user?.cartId !== undefined) {
         session.user.cartId = token.user.cartId;
+      }
+
+      if (token.user?.customerId) {
+        session.user.customerId = token.user.customerId;
+      }
+
+      if (token.user?.b2bJwtToken) {
+        session.user.b2bJwtToken = token.user.b2bJwtToken;
+        session.user.b2bTokenExpiresAt = token.user.b2bTokenExpiresAt;
+        session.user.isB2BCustomer = token.user.isB2BCustomer;
       }
 
       return session;

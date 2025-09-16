@@ -9,8 +9,12 @@ declare module 'next-auth' {
     name?: string | null;
     email?: string | null;
     cartId?: string | null;
+    customerId?: string;
     customerAccessToken?: string;
     impersonatorId?: string | null;
+    b2bJwtToken?: string;
+    b2bTokenExpiresAt?: string;
+    isB2BCustomer?: boolean;
   }
 
   interface AnonymousUser {
