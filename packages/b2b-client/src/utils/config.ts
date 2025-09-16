@@ -24,9 +24,20 @@ export type B2BConfig = z.input<typeof B2BConfigSchema>;
 export type ValidatedB2BConfig = z.output<typeof B2BConfigSchema>;
 export type Customer = z.infer<typeof CustomerSchema>;
 
+// Cache for validated configurations to avoid redundant validation
+const configCache = new WeakMap<B2BConfig, ValidatedB2BConfig>();
+
 export function validateConfig(config: B2BConfig): ValidatedB2BConfig {
+  // Check cache first to avoid redundant validation
+  if (configCache.has(config)) {
+    return configCache.get(config)!;
+  }
+
   try {
-    return B2BConfigSchema.parse(config);
+    const validated = B2BConfigSchema.parse(config);
+    // Cache the validated configuration
+    configCache.set(config, validated);
+    return validated;
   } catch (error) {
     if (error instanceof z.ZodError) {
       const issues = error.issues.map((issue: z.ZodIssue) => `${issue.path.join('.')}: ${issue.message}`).join(', ');

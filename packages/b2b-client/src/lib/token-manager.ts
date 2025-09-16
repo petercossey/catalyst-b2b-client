@@ -125,8 +125,8 @@ export class TokenManager {
       // Handle the actual success response structure
       const tokenData = data.data || data;
       
-      // Token can be returned as an array or a string
-      const token = Array.isArray(tokenData.token) ? tokenData.token[0] : tokenData.token;
+      // Normalize token response to handle inconsistent API formats
+      const token = this.normalizeTokenResponse(tokenData.token);
       
       // Extract expiry from the JWT if not provided
       let tokenExpiresAt = tokenData.expiresAt;
@@ -151,6 +151,19 @@ export class TokenManager {
       logger.error('Network error during token exchange', { error, customerId });
       throw B2BError.auth('NETWORK_ERROR', 'Network error during token exchange', error as Error);
     }
+  }
+
+  private normalizeTokenResponse(tokenValue: unknown): string {
+    if (typeof tokenValue === 'string') {
+      return tokenValue;
+    }
+    
+    if (Array.isArray(tokenValue) && tokenValue.length > 0) {
+      logger.info('Received token array, using first value. API should return string.');
+      return tokenValue[0];
+    }
+    
+    throw new Error(`Invalid token format: expected string or non-empty array, got ${typeof tokenValue}`);
   }
 
   clearToken(): void {

@@ -1,6 +1,14 @@
 import { createB2BClient, B2BClient } from '../lib/b2b-client';
 import { B2BError } from '../lib/errors/b2b-error';
 import { logger } from '../utils/logger';
+import { graphql } from '../lib/types';
+
+// Simple query to test B2B access capability
+const CAPABILITY_TEST_QUERY = graphql(`
+  query TestB2BCapability {
+    __typename
+  }
+`);
 
 // NextAuth types (simplified to avoid dependency)
 interface User {
@@ -62,20 +70,7 @@ export function createB2BJwtCallback(
 
         // Try to execute a simple query to test B2B access
         // This will automatically handle token exchange and validation
-        await b2bClient.query({
-          kind: 'Document',
-          definitions: [{
-            kind: 'OperationDefinition',
-            operation: 'query',
-            selectionSet: {
-              kind: 'SelectionSet',
-              selections: [{
-                kind: 'Field',
-                name: { kind: 'Name', value: '__typename' }
-              }]
-            }
-          }]
-        } as any); // Simplified query just to test access
+        await b2bClient.query(CAPABILITY_TEST_QUERY);
 
         token.isB2BCustomer = true;
         token.b2bEnabled = true;
