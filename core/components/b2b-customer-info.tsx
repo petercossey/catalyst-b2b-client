@@ -1,4 +1,4 @@
-import { graphql, withB2BData, isB2BCustomer } from '~/lib/b2b';
+import { graphql, isB2BCustomer, withB2BData } from '~/lib/b2b';
 
 const GetB2BCustomerQuery = graphql(`
   query GetB2BCustomer {
@@ -38,13 +38,13 @@ interface B2BCustomerData {
 
 export async function B2BCustomerInfo() {
   const isB2B = await isB2BCustomer();
-  
+
   if (!isB2B) {
     return null;
   }
 
   const data = await withB2BData<B2BCustomerData>(GetB2BCustomerQuery);
-  
+
   if (!data?.customerInfo?.userInfo) {
     return null;
   }
@@ -57,7 +57,9 @@ export async function B2BCustomerInfo() {
       <dl className="space-y-1 text-sm">
         <div className="flex gap-2">
           <dt className="font-medium">Name:</dt>
-          <dd>{userInfo.firstName} {userInfo.lastName}</dd>
+          <dd>
+            {userInfo.firstName} {userInfo.lastName}
+          </dd>
         </div>
         <div className="flex gap-2">
           <dt className="font-medium">Email:</dt>
@@ -65,20 +67,24 @@ export async function B2BCustomerInfo() {
         </div>
         <div className="flex gap-2">
           <dt className="font-medium">User Type:</dt>
-          <dd>{userType === 3 ? 'B2B User' : userType === 2 ? 'BigCommerce User' : 'Unknown'}</dd>
+          <dd>
+            {userType === 3 ? 'B2B User' : null}
+            {userType === 2 ? 'BigCommerce User' : null}
+            {userType !== 2 && userType !== 3 ? 'Unknown' : null}
+          </dd>
         </div>
-        {userInfo.companyRoleName && (
+        {userInfo.companyRoleName ? (
           <div className="flex gap-2">
             <dt className="font-medium">Company Role:</dt>
             <dd>{userInfo.companyRoleName}</dd>
           </div>
-        )}
-        {permissions && permissions.length > 0 && (
+        ) : null}
+        {permissions && permissions.length > 0 ? (
           <div className="flex gap-2">
             <dt className="font-medium">Permissions:</dt>
             <dd>{permissions.length} permission(s)</dd>
           </div>
-        )}
+        ) : null}
       </dl>
     </div>
   );

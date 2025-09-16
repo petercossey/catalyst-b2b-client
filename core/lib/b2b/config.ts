@@ -1,6 +1,6 @@
-import type { AuthClientConfig, GraphQLClientConfig } from '@bigcommerce/b2b-client';
+import type { B2BConfig } from '@bigcommerce/b2b-client';
 
-interface B2BConfig {
+interface NextJsB2BConfig {
   enabled: boolean;
   apiToken?: string;
   apiHost: string;
@@ -14,7 +14,7 @@ const B2B_API_HOST = process.env.B2B_API_HOST || 'https://api-b2b.bigcommerce.co
 const STORE_HASH = process.env.BIGCOMMERCE_STORE_HASH;
 const CHANNEL_ID = process.env.BIGCOMMERCE_CHANNEL_ID;
 
-export const b2bConfig: B2BConfig = {
+export const b2bConfig: NextJsB2BConfig = {
   enabled: B2B_EDITION_ENABLED,
   apiToken: B2B_API_TOKEN,
   apiHost: B2B_API_HOST,
@@ -38,7 +38,10 @@ if (b2bConfig.enabled) {
   }
 }
 
-export function getAuthClientConfig(): AuthClientConfig | null {
+export function getB2BClientConfig(customer?: {
+  id: string;
+  accessToken: string;
+}): B2BConfig | null {
   if (!b2bConfig.enabled || !b2bConfig.apiToken || !b2bConfig.storeHash) {
     return null;
   }
@@ -47,20 +50,8 @@ export function getAuthClientConfig(): AuthClientConfig | null {
     storeHash: b2bConfig.storeHash,
     b2bApiToken: b2bConfig.apiToken,
     channelId: b2bConfig.channelId,
-    b2bApiHost: b2bConfig.apiHost,
-  };
-}
-
-export function getGraphQLClientConfig(jwtToken: string): GraphQLClientConfig | null {
-  if (!b2bConfig.enabled || !b2bConfig.storeHash) {
-    return null;
-  }
-
-  return {
-    storeHash: b2bConfig.storeHash,
-    jwtToken,
-    channelId: b2bConfig.channelId,
     graphqlEndpoint: `${b2bConfig.apiHost}/graphql`,
+    customer,
   };
 }
 

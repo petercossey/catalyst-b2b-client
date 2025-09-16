@@ -8,9 +8,9 @@ import { z } from 'zod';
 import { anonymousSignIn, clearAnonymousSession } from '~/auth/anonymous-session';
 import { client } from '~/client';
 import { graphql } from '~/client/graphql';
+import { performB2BTokenExchange } from '~/lib/b2b/token-exchange';
 import { clearCartId, setCartId } from '~/lib/cart';
 import { serverToast } from '~/lib/server-toast';
-import { performB2BTokenExchange } from '~/lib/b2b/token-exchange';
 
 const LoginMutation = graphql(`
   mutation LoginMutation($email: String!, $password: String!, $cartEntityId: String) {
@@ -135,16 +135,14 @@ async function loginWithPassword(credentials: unknown): Promise<User | null> {
     cartId: result.cart?.entityId,
   };
 
-  // Perform B2B token exchange if B2B is enabled
+  // Check B2B access if B2B is enabled
   const b2bData = await performB2BTokenExchange({
     customerId: result.customer.entityId.toString(),
     customerAccessToken: result.customerAccessToken.value,
   });
 
   if (b2bData) {
-    user.b2bJwtToken = b2bData.jwtToken;
-    user.b2bTokenExpiresAt = b2bData.expiresAt;
-    user.isB2BCustomer = true;
+    user.isB2BCustomer = b2bData.isB2BCustomer;
   }
 
   return user;
@@ -187,16 +185,14 @@ async function loginWithJwt(credentials: unknown): Promise<User | null> {
     cartId: result.cart?.entityId,
   };
 
-  // Perform B2B token exchange if B2B is enabled
+  // Check B2B access if B2B is enabled
   const b2bData = await performB2BTokenExchange({
     customerId: result.customer.entityId.toString(),
     customerAccessToken: result.customerAccessToken.value,
   });
 
   if (b2bData) {
-    user.b2bJwtToken = b2bData.jwtToken;
-    user.b2bTokenExpiresAt = b2bData.expiresAt;
-    user.isB2BCustomer = true;
+    user.isB2BCustomer = b2bData.isB2BCustomer;
   }
 
   return user;
@@ -256,13 +252,11 @@ const config = {
         };
       }
 
-      // Store B2B token information
+      // Store B2B customer status
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      if (user?.b2bJwtToken) {
+      if (user?.isB2BCustomer !== undefined) {
         token.user = {
           ...token.user,
-          b2bJwtToken: user.b2bJwtToken,
-          b2bTokenExpiresAt: user.b2bTokenExpiresAt,
           isB2BCustomer: user.isB2BCustomer,
         };
       }
@@ -293,9 +287,7 @@ const config = {
         session.user.customerId = token.user.customerId;
       }
 
-      if (token.user?.b2bJwtToken) {
-        session.user.b2bJwtToken = token.user.b2bJwtToken;
-        session.user.b2bTokenExpiresAt = token.user.b2bTokenExpiresAt;
+      if (token.user?.isB2BCustomer !== undefined) {
         session.user.isB2BCustomer = token.user.isB2BCustomer;
       }
 

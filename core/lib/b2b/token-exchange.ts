@@ -1,6 +1,6 @@
-import { createB2BAuthClient } from '@bigcommerce/b2b-client';
+import { B2BError, createB2BClient, graphql } from '@bigcommerce/b2b-client';
 
-import { getAuthClientConfig, isB2BEnabled } from './config';
+import { getB2BClientConfig, isB2BEnabled } from './config';
 
 interface TokenExchangeParams {
   customerId: string;
@@ -8,9 +8,15 @@ interface TokenExchangeParams {
 }
 
 interface TokenExchangeResult {
-  jwtToken: string;
-  expiresAt: string;
+  isB2BCustomer: boolean;
 }
+
+// Simple test query to check if customer has B2B access
+const TestB2BAccessQuery = graphql(`
+  query TestB2BAccess {
+    __typename
+  }
+`);
 
 export async function performB2BTokenExchange(
   params: TokenExchangeParams,
@@ -20,45 +26,46 @@ export async function performB2BTokenExchange(
     return null;
   }
 
-  const authConfig = getAuthClientConfig();
-  
-  if (!authConfig) {
+  const customer = {
+    id: params.customerId,
+    accessToken: params.customerAccessToken,
+  };
+
+  const config = getB2BClientConfig(customer);
+
+  if (!config) {
     console.warn('B2B Edition enabled but configuration is incomplete');
-    
     return null;
   }
 
   try {
-    const b2bAuthClient = createB2BAuthClient(authConfig);
-    const result = await b2bAuthClient.exchangeToken({
-      customerId: params.customerId,
-      customerAccessToken: params.customerAccessToken,
-    });
+    // Create B2B client and test access
+    const b2bClient = createB2BClient(config);
 
-    if (result.success) {
-      console.log(`B2B token exchange successful for customer ${params.customerId}`);
-      
+    // Try to execute a simple query to test B2B access
+    // The new client handles token exchange automatically
+    await b2bClient.query(TestB2BAccessQuery);
+
+    console.log(`Customer ${params.customerId} has B2B access`);
+
+    return {
+      isB2BCustomer: true,
+    };
+  } catch (error) {
+    if (error instanceof B2BError && error.code === 'CUSTOMER_NOT_B2B') {
+      // Customer is not B2B enabled - this is expected for regular customers
+      console.log(`Customer ${params.customerId} is not B2B enabled`);
+
       return {
-        jwtToken: result.jwtToken,
-        expiresAt: result.expiresAt,
+        isB2BCustomer: false,
       };
     }
 
-    // Customer is not B2B enabled - this is not an error
-    if (result.error.code === 'CUSTOMER_NOT_B2B') {
-      console.log(`Customer ${params.customerId} is not B2B enabled`);
-      
-      return null;
-    }
-
     // Log other errors but don't fail the login
-    console.error('B2B token exchange failed:', result.error.message);
-    
-    return null;
-  } catch (error) {
-    // Log the error but don't fail the login
-    console.error('B2B token exchange error:', error);
-    
-    return null;
+    console.error('B2B access check failed:', error);
+
+    return {
+      isB2BCustomer: false,
+    };
   }
 }
