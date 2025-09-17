@@ -17,8 +17,15 @@ A modern, type-safe BigCommerce B2B Edition API client for Catalyst applications
 
 ### Installation
 
+This package is part of the BigCommerce Catalyst monorepo and is automatically available through workspace dependencies.
+
 ```bash
-pnpm add @bigcommerce/b2b-client
+# For monorepo development - no installation needed
+# The package is already configured in core/package.json as:
+# "@bigcommerce/b2b-client": "workspace:^"
+
+# To use in your Catalyst application, simply import:
+import { createB2BClient, graphql } from '@bigcommerce/b2b-client';
 ```
 
 ### Environment Configuration
