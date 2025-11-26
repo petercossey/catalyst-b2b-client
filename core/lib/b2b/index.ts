@@ -1,103 +1,84 @@
+import type { B2BFetchOptions } from '@bigcommerce/b2b-client';
+import type { TadaDocumentNode } from 'gql.tada';
+
+import { b2bClient, getB2BCustomer, isB2BCustomer as checkIsB2BCustomer } from './client';
 import { isB2BEnabled } from './config';
-import { getB2BClient, isB2BCustomer as clientIsB2BCustomer } from './client';
 
 // Re-export types from the B2B client
 export { graphql, readFragment } from '@bigcommerce/b2b-client';
-export type { B2BClient, FragmentOf, ResultOf, VariablesOf } from '@bigcommerce/b2b-client';
+export type {
+  B2BClient,
+  B2BError,
+  B2BFetchOptions,
+  FragmentOf,
+  ResultOf,
+  VariablesOf,
+} from '@bigcommerce/b2b-client';
 
 // Re-export client utilities
-export { getB2BClient } from './client';
+export { b2bClient } from './client';
 export { isB2BEnabled } from './config';
 
-interface B2BDataOptions {
+export interface WithB2BDataOptions {
   skipIfDisabled?: boolean;
-  throwOnError?: boolean;
+  fetchOptions?: B2BFetchOptions;
+}
+
+export interface B2BDataResult<T> {
+  data: T | null;
+  error: Error | null;
 }
 
 export async function isB2BCustomer(): Promise<boolean> {
-  return clientIsB2BCustomer();
+  return checkIsB2BCustomer();
 }
 
-export async function withB2BData<TResult = unknown>(
-  query: unknown,
-  variables?: unknown,
-  options: B2BDataOptions = {},
-): Promise<TResult | null> {
-  const { skipIfDisabled = true, throwOnError = false } = options;
+export async function withB2BData<TResult, TVariables = Record<string, never>>(
+  document: TadaDocumentNode<TResult, TVariables>,
+  variables?: TVariables,
+  options: WithB2BDataOptions = {},
+): Promise<B2BDataResult<TResult>> {
+  const { skipIfDisabled = true, fetchOptions } = options;
 
   // Return null if B2B is disabled and skipIfDisabled is true
   if (!isB2BEnabled() && skipIfDisabled) {
-    return null;
+    return { data: null, error: null };
   }
 
-  const client = await getB2BClient();
-
-  // No B2B client available (user not B2B or not logged in)
-  if (!client) {
-    if (!skipIfDisabled && throwOnError) {
-      throw new Error('B2B client not available');
-    }
-
-    return null;
+  if (!b2bClient) {
+    return { data: null, error: null };
   }
 
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-explicit-any
-    const result = await client.query(query as any, variables);
+  const customer = await getB2BCustomer();
 
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    return result as TResult;
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.error('B2B data fetch failed:', error);
-
-    if (throwOnError) {
-      throw error;
-    }
-
-    return null;
+  if (!customer) {
+    return { data: null, error: null };
   }
+
+  const response = await b2bClient.fetch({
+    document,
+    variables,
+    customer,
+    fetchOptions,
+    errorPolicy: 'all', // Return errors instead of throwing
+  });
+
+  // Convert GraphQL error to Error object if present
+  const error = response.errors?.[0] ? new Error(response.errors[0].message) : null;
+
+  return {
+    data: response.data,
+    error,
+  };
 }
 
-export async function withB2BMutation<TResult = unknown>(
-  mutation: unknown,
-  variables?: unknown,
-  options: B2BDataOptions = {},
-): Promise<TResult | null> {
-  const { skipIfDisabled = true, throwOnError = false } = options;
-
-  // Return null if B2B is disabled and skipIfDisabled is true
-  if (!isB2BEnabled() && skipIfDisabled) {
-    return null;
-  }
-
-  const client = await getB2BClient();
-
-  // No B2B client available (user not B2B or not logged in)
-  if (!client) {
-    if (!skipIfDisabled && throwOnError) {
-      throw new Error('B2B client not available');
-    }
-
-    return null;
-  }
-
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-explicit-any
-    const result = await client.mutation(mutation as any, variables);
-
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    return result as TResult;
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.error('B2B mutation failed:', error);
-
-    if (throwOnError) {
-      throw error;
-    }
-
-    return null;
-  }
+export async function withB2BMutation<TResult, TVariables = Record<string, never>>(
+  document: TadaDocumentNode<TResult, TVariables>,
+  variables?: TVariables,
+  options: WithB2BDataOptions = {},
+): Promise<B2BDataResult<TResult>> {
+  // Same implementation - fetch() handles both queries and mutations
+  return withB2BData(document, variables, options);
 }
 
 export async function requireB2BCustomer(): Promise<void> {

@@ -17,7 +17,7 @@ A modern, type-safe BigCommerce B2B Edition API client for Catalyst applications
 
 ### Installation
 
-This package is part of the BigCommerce Catalyst monorepo and is automatically available through workspace dependencies.
+Use this package as part of the BigCommerce Catalyst monorepo and the corresponding workspace dependencies.
 
 ```bash
 # For monorepo development - no installation needed

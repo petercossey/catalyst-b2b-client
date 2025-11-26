@@ -1,7 +1,7 @@
 import { B2BError } from './errors/b2b-error';
 import { buildAuthHeaders } from '../utils/headers';
-import { logger } from '../utils/logger';
-import type { ValidatedB2BConfig, Customer } from '../utils/config';
+import type { Logger } from '../utils/logger';
+import type { ValidatedB2BConfig, Customer, OnTokenExchangeHook } from '../utils/config';
 
 interface B2BToken {
   value: string;
@@ -9,8 +9,8 @@ interface B2BToken {
 }
 
 interface TokenExchangeRequest {
-  channelId: string;
-  customerId: string;
+  channelId: number;
+  customerId: number;
   customerAccessToken: {
     value: string;
     expiresAt: string;
@@ -19,11 +19,15 @@ interface TokenExchangeRequest {
 
 export class TokenManager {
   private config: ValidatedB2BConfig;
+  private logger: Logger;
+  private onTokenExchange?: OnTokenExchangeHook;
   private currentToken: B2BToken | null = null;
   private tokenRefreshPromise: Promise<B2BToken> | null = null;
 
-  constructor(config: ValidatedB2BConfig) {
+  constructor(config: ValidatedB2BConfig, logger: Logger) {
     this.config = config;
+    this.logger = logger;
+    this.onTokenExchange = config.onTokenExchange;
   }
 
   async getValidToken(customer?: Customer): Promise<string> {
@@ -61,6 +65,18 @@ export class TokenManager {
     return Date.now() < Date.parse(expiresAt) - bufferMs;
   }
 
+  /**
+   * Helper to call onTokenExchange hook for error cases and then throw.
+   */
+  private async handleTokenError(customerId: string, error: B2BError): Promise<never> {
+    await this.onTokenExchange?.({
+      type: 'error',
+      customerId,
+      error,
+    });
+    throw error;
+  }
+
   private async exchangeToken(customer: Customer): Promise<B2BToken> {
     const { id: customerId, accessToken: customerAccessToken, expiresAt } = customer;
     
@@ -68,8 +84,8 @@ export class TokenManager {
     const tokenExpiresAt = expiresAt || new Date(Date.now() + 3600000).toISOString();
     
     const requestBody: TokenExchangeRequest = {
-      channelId: this.config.channelId,
-      customerId,
+      channelId: parseInt(this.config.channelId, 10),
+      customerId: parseInt(customerId, 10),
       customerAccessToken: {
         value: customerAccessToken,
         expiresAt: tokenExpiresAt,
@@ -87,69 +103,83 @@ export class TokenManager {
 
       if (!response.ok) {
         const errorText = await response.text();
-        
+
         if (response.status === 401) {
-          logger.error('Invalid B2B API token', { status: response.status });
-          throw B2BError.auth('INVALID_CREDENTIALS', 'Invalid B2B API token', errorText);
+          this.logger.error('Invalid B2B API token', { status: response.status });
+          const error = B2BError.auth('INVALID_CREDENTIALS', 'Invalid B2B API token', errorText);
+          return this.handleTokenError(customerId, error);
         }
 
         if (response.status === 404) {
-          logger.info(`Customer ${customerId} not found in B2B system`);
-          throw B2BError.auth('CUSTOMER_NOT_B2B', `Customer ${customerId} is not B2B enabled`, errorText);
+          this.logger.info(`Customer ${customerId} not found in B2B system`);
+          const error = B2BError.auth('CUSTOMER_NOT_B2B', `Customer ${customerId} is not B2B enabled`, errorText);
+          return this.handleTokenError(customerId, error);
         }
 
-        logger.error('Token exchange failed', { 
-          status: response.status, 
+        this.logger.error('Token exchange failed', {
+          status: response.status,
           customerId,
           errorText,
         });
-        
-        throw B2BError.auth('TOKEN_EXCHANGE_FAILED', `Token exchange failed with status ${response.status}`, errorText);
+        const error = B2BError.auth('TOKEN_EXCHANGE_FAILED', `Token exchange failed with status ${response.status}`, errorText);
+        return this.handleTokenError(customerId, error);
       }
 
       const data = await response.json();
-      
+
       // Check if this is an error response (code 422 etc)
       if (data.code && data.code !== 200) {
         const errorMessage = data.data ? JSON.stringify(data.data) : 'Token exchange failed';
-        logger.error('Token exchange failed with validation error', { 
+        this.logger.error('Token exchange failed with validation error', {
           code: data.code,
           data: data.data,
         });
-        
-        throw B2BError.auth('TOKEN_EXCHANGE_FAILED', errorMessage, data);
+        const error = B2BError.auth('TOKEN_EXCHANGE_FAILED', errorMessage, data);
+        return this.handleTokenError(customerId, error);
       }
       
-      logger.info('Token exchange successful');
-      
+      this.logger.info('Token exchange successful');
+
       // Handle the actual success response structure
       const tokenData = data.data || data;
-      
+
       // Normalize token response to handle inconsistent API formats
       const token = this.normalizeTokenResponse(tokenData.token);
-      
+
       // Extract expiry from the JWT if not provided
-      let tokenExpiresAt = tokenData.expiresAt;
-      if (!tokenExpiresAt && token) {
+      let finalExpiresAt = tokenData.expiresAt;
+      if (!finalExpiresAt && token) {
         try {
           const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString());
-          tokenExpiresAt = payload.exp ? new Date(payload.exp * 1000).toISOString() : undefined;
+          finalExpiresAt = payload.exp ? new Date(payload.exp * 1000).toISOString() : undefined;
         } catch {
           // Ignore decoding errors
         }
       }
-      
+      finalExpiresAt = finalExpiresAt || new Date(Date.now() + 3600000).toISOString();
+
+      // Call onTokenExchange hook on success
+      await this.onTokenExchange?.({
+        type: 'success',
+        customerId,
+        token,
+        expiresAt: finalExpiresAt,
+      });
+
       return {
         value: token,
-        expiresAt: tokenExpiresAt || new Date(Date.now() + 3600000).toISOString(),
+        expiresAt: finalExpiresAt,
       };
     } catch (error) {
+      // B2BError instances already had the hook called via handleTokenError
       if (error instanceof B2BError) {
         throw error;
       }
-      
-      logger.error('Network error during token exchange', { error, customerId });
-      throw B2BError.auth('NETWORK_ERROR', 'Network error during token exchange', error as Error);
+
+      // Network errors - call hook before throwing
+      this.logger.error('Network error during token exchange', { error, customerId });
+      const networkError = B2BError.auth('NETWORK_ERROR', 'Network error during token exchange', error as Error);
+      return this.handleTokenError(customerId, networkError);
     }
   }
 
@@ -159,7 +189,7 @@ export class TokenManager {
     }
     
     if (Array.isArray(tokenValue) && tokenValue.length > 0) {
-      logger.info('Received token array, using first value. API should return string.');
+      this.logger.info('Received token array, using first value. API should return string.');
       return tokenValue[0];
     }
     

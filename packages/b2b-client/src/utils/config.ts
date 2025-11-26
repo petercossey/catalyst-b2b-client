@@ -1,6 +1,49 @@
 import { z } from 'zod';
 import { B2BError } from '../lib/errors/b2b-error';
 
+// Lifecycle hook types
+
+/**
+ * Hook called before each GraphQL request.
+ * Allows modification of fetch options (headers, etc).
+ * Matches @bigcommerce/catalyst-client pattern.
+ */
+export type BeforeRequestHook = (
+  fetchOptions: RequestInit,
+) => Promise<Partial<RequestInit> | void> | Partial<RequestInit> | void;
+
+/**
+ * Hook called when an error occurs during a GraphQL operation.
+ * Useful for centralized error logging or triggering auth redirects.
+ * Matches @bigcommerce/catalyst-client pattern.
+ */
+export type OnErrorHook = (
+  error: B2BError,
+  operationType: 'query' | 'mutation',
+) => Promise<void> | void;
+
+/**
+ * Event data for token exchange hook.
+ */
+export interface TokenExchangeEvent {
+  /** Type of token exchange event */
+  type: 'success' | 'error';
+  /** Customer ID involved in the exchange */
+  customerId: string;
+  /** JWT token (only present on success) */
+  token?: string;
+  /** Token expiration time (only present on success) */
+  expiresAt?: string;
+  /** Error that occurred (only present on error) */
+  error?: B2BError;
+}
+
+/**
+ * Hook called when a token exchange occurs.
+ * Useful for debugging, analytics, or syncing token state.
+ */
+export type OnTokenExchangeHook = (event: TokenExchangeEvent) => Promise<void> | void;
+
 // Customer information for token exchange
 export const CustomerSchema = z.object({
   id: z.string().min(1, 'Customer ID cannot be empty'),
@@ -18,6 +61,12 @@ export const B2BConfigSchema = z.object({
   // Optional endpoint overrides (mainly for testing)
   b2bApiHost: z.string().url().default('https://api-b2b.bigcommerce.com'),
   graphqlEndpoint: z.string().url().default('https://api-b2b.bigcommerce.com/graphql'),
+  // Enable logging (defaults to false, matching catalyst-client pattern)
+  logger: z.boolean().default(false),
+  // Lifecycle hooks (validated at runtime via TypeScript, not Zod)
+  beforeRequest: z.custom<BeforeRequestHook>().optional(),
+  onError: z.custom<OnErrorHook>().optional(),
+  onTokenExchange: z.custom<OnTokenExchangeHook>().optional(),
 });
 
 export type B2BConfig = z.input<typeof B2BConfigSchema>;

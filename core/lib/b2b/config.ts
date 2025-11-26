@@ -1,5 +1,3 @@
-import type { B2BConfig } from '@bigcommerce/b2b-client';
-
 interface NextJsB2BConfig {
   enabled: boolean;
   apiToken?: string;
@@ -24,6 +22,7 @@ export const b2bConfig: NextJsB2BConfig = {
 
 if (b2bConfig.enabled) {
   if (!b2bConfig.apiToken) {
+    // eslint-disable-next-line no-console
     console.warn(
       'B2B Edition is enabled but B2B_API_TOKEN is not provided. B2B features will be disabled.',
     );
@@ -31,28 +30,12 @@ if (b2bConfig.enabled) {
   }
 
   if (!b2bConfig.storeHash) {
+    // eslint-disable-next-line no-console
     console.warn(
       'B2B Edition is enabled but BIGCOMMERCE_STORE_HASH is not provided. B2B features will be disabled.',
     );
     b2bConfig.enabled = false;
   }
-}
-
-export function getB2BClientConfig(customer?: {
-  id: string;
-  accessToken: string;
-}): B2BConfig | null {
-  if (!b2bConfig.enabled || !b2bConfig.apiToken || !b2bConfig.storeHash) {
-    return null;
-  }
-
-  return {
-    storeHash: b2bConfig.storeHash,
-    b2bApiToken: b2bConfig.apiToken,
-    channelId: b2bConfig.channelId,
-    graphqlEndpoint: `${b2bConfig.apiHost}/graphql`,
-    customer,
-  };
 }
 
 export function isB2BEnabled(): boolean {

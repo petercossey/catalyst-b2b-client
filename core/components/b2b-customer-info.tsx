@@ -19,23 +19,6 @@ const GetB2BCustomerQuery = graphql(`
   }
 `);
 
-interface B2BCustomerData {
-  customerInfo?: {
-    userType: number;
-    userInfo?: {
-      id: number;
-      email: string;
-      firstName: string;
-      lastName: string;
-      companyRoleName?: string;
-    };
-    permissions?: Array<{
-      code: string;
-      permissionLevel: number;
-    }>;
-  };
-}
-
 export async function B2BCustomerInfo() {
   const isB2B = await isB2BCustomer();
 
@@ -43,7 +26,14 @@ export async function B2BCustomerInfo() {
     return null;
   }
 
-  const data = await withB2BData<B2BCustomerData>(GetB2BCustomerQuery);
+  const { data, error } = await withB2BData(GetB2BCustomerQuery);
+
+  if (error) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to fetch B2B customer info:', error);
+
+    return null;
+  }
 
   if (!data?.customerInfo?.userInfo) {
     return null;
